@@ -1,0 +1,6 @@
+{
+  "statusLine": {
+    "type": "command",
+    "command": "SHOW_WEEKLY=1 bash ~/.claude/hooks/statusline.sh"
+  }
+}
