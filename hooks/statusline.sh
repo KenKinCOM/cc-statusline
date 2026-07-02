@@ -251,6 +251,16 @@ NOW=$(date +%s)
 SESS_PCT="" SESS_EPOCH="" SESS_FROM_CACHE=0
 WEEK_PCT="" WEEK_EPOCH="" SONNET_PCT=""
 
+# Last-known-good values persisted from previous renders. Claude Code does not
+# send rate_limits on every render (absent early in a session / on some turns);
+# without a fallback the 时段/本周 segments would flicker out. Load prior values.
+LAST_FILE="${LAST_FILE:-$HOME/.claude/statusline-last.json}"
+LKG_SESS_PCT="" LKG_SESS_EPOCH="" LKG_WEEK_PCT="" LKG_WEEK_EPOCH=""
+if [ -f "$LAST_FILE" ]; then
+    IFS=$'\x1f' read -r LKG_SESS_PCT LKG_SESS_EPOCH LKG_WEEK_PCT LKG_WEEK_EPOCH \
+        < <(jq -r '[(.sess_pct//""),(.sess_epoch//""),(.week_pct//""),(.week_epoch//"")] | join("")' "$LAST_FILE" 2>/dev/null)
+fi
+
 # Leave the epoch empty when no reset is sent — num("") is "0", which render_quota
 # would read as a past reset and wrongly zero the live percentage.
 if [ "$HAVE_STDIN_SESSION" = 1 ]; then
@@ -286,6 +296,22 @@ if [ -f "$USAGE_FILE" ]; then
         fi
         [ -n "$U_SONNET_PCT" ] && [ "$U_SONNET_PCT" != "null" ] && SONNET_PCT="$U_SONNET_PCT"
     fi
+fi
+
+# Final fallback: neither stdin nor API cache had a value → reuse the last value
+# we ever saw, so 时段/本周 stay on screen instead of flickering out.
+if [ -z "$SESS_PCT" ] && [ -n "$LKG_SESS_PCT" ]; then
+    SESS_PCT="$LKG_SESS_PCT"; SESS_EPOCH="$LKG_SESS_EPOCH"
+fi
+if [ "$SHOW_WEEKLY" = "1" ] && [ -z "$WEEK_PCT" ] && [ -n "$LKG_WEEK_PCT" ]; then
+    WEEK_PCT="$LKG_WEEK_PCT"; WEEK_EPOCH="$LKG_WEEK_EPOCH"
+fi
+
+# Persist the resolved values as the new last-known-good (only when we have one).
+if [ -n "$SESS_PCT" ] || [ -n "$WEEK_PCT" ]; then
+    printf '{"sess_pct":"%s","sess_epoch":"%s","week_pct":"%s","week_epoch":"%s"}\n' \
+        "$SESS_PCT" "$SESS_EPOCH" "$WEEK_PCT" "$WEEK_EPOCH" > "$LAST_FILE.tmp" 2>/dev/null \
+        && mv -f "$LAST_FILE.tmp" "$LAST_FILE" 2>/dev/null || true
 fi
 
 # ── Render ────────────────────────────────────────────────────────────────────
